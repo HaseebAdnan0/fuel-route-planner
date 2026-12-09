@@ -1,0 +1,75 @@
+[project]
+name = "fuel-route-planner"
+version = "1.0.0"
+description = "Django API: cheapest fuel stops on a US driving route"
+requires-python = ">=3.12"
+dependencies = [
+  "django>=6.1,<6.2",
+  "djangorestframework>=3.16",
+  "numpy>=2.0",
+  "scipy>=1.14",
+  "requests>=2.32",
+]
+
+[dependency-groups]
+dev = [
+  "black", "isort", "flake8", "flake8-print", "mypy", "django-stubs",
+  "djangorestframework-stubs", "types-requests", "pylint", "pylint-django",
+  "pytest", "pytest-django", "pytest-cov",
+]
+
+[tool.black]
+line-length = 79
+target-version = ["py312"]
+extend-exclude = "/(migrations|\\.venv)/"
+
+[tool.isort]
+profile = "black"
+line_length = 79
+skip = [".venv", "migrations"]
+
+[tool.mypy]
+python_version = "3.12"
+exclude = ["^\\.venv/", "migrations/"]
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+ignore_missing_imports = true
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_calls = false
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
+
+[tool.pylint.MASTER]
+ignore = [".venv", "migrations"]
+load-plugins = ["pylint_django"]
+django-settings-module = "config.settings"
+
+[tool.pylint.format]
+max-line-length = 120
+
+[tool.pylint.DESIGN]
+max-locals = 25
+max-args = 10
+max-positional-arguments = 10
+
+[tool.pylint."MESSAGES CONTROL"]
+disable = [
+  "missing-module-docstring",
+  "too-few-public-methods",
+  "fixme",
+  "duplicate-code",
+  "logging-fstring-interpolation",
+  "abstract-method",  # DRF serializers used for validation only
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+testpaths = ["tests"]

@@ -1,0 +1,14 @@
+-r requirements.txt
+black
+isort
+flake8
+flake8-print
+mypy
+django-stubs
+djangorestframework-stubs
+types-requests
+pylint
+pylint-django
+pytest
+pytest-django
+pytest-cov

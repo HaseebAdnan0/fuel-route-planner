@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+.env
+.coverage
+.pytest_cache/
+.mypy_cache/
+data/raw/
+# Local AI tooling, never committed
