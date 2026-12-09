@@ -9,7 +9,21 @@ from routing.adapters.nominatim import geocode_us
 from routing.models import FuelStation
 from routing.repository.stations import get_station_set
 from routing.services import station_data as data
+from routing.services.locations import (
+    LocationError,
+    load_places,
+    resolve_location,
+)
 from routing.services.place_names import find_place
+
+
+def _resolves(label: str) -> bool:
+    """True when the planner accepts this "City, ST" offline."""
+    try:
+        resolve_location(label)
+    except LocationError:
+        return False
+    return True
 
 
 class Command(BaseCommand):
@@ -37,6 +51,17 @@ class Command(BaseCommand):
             settings.PLACES_CSV_PATH,
             ["state", "key", "lat", "lng"],
             [[s, k, *p] for (s, k), p in sorted(places.items())],
+        )
+        load_places.cache_clear()
+        data.write_csv(
+            settings.SUGGESTIONS_CSV_PATH,
+            ["name", "state", "lat", "lng"],
+            [
+                row
+                for row in data.read_place_suggestions(settings.CENSUS_RAW_DIR)
+                if find_place(places, str(row[0]), str(row[1]))
+                and _resolves(f"{row[0]}, {row[1]}")
+            ],
         )
         fallback = data.cached_geocoder(
             settings.DATA_DIR / "nominatim_cache.json",

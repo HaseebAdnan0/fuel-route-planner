@@ -13,6 +13,7 @@ from routing.adapters.osrm import RoutingError
 from routing.api.presenters import plan_to_dict
 from routing.services.fuel_optimizer import NoFeasiblePlanError
 from routing.services.locations import LocationError
+from routing.services.place_search import suggest_places
 from routing.services.trip_planner import plan_trip
 
 ERROR_STATUS: dict[type[Exception], int] = {
@@ -66,3 +67,33 @@ class RoutePlanView(APIView):
             "elapsed_ms": round((time.perf_counter() - started) * 1000),
         }
         return Response(body)
+
+
+class PlaceQuery(serializers.Serializer[Any]):
+    """What someone has typed so far, and how many suggestions to return."""
+
+    q = serializers.CharField(max_length=100, trim_whitespace=False)
+    limit = serializers.IntegerField(min_value=1, max_value=20, default=8)
+
+
+class PlaceSuggestView(APIView):
+    """GET ?q=chi gives US places to pick from. Local table, no API call."""
+
+    def get(self, request: Request) -> Response:
+        """Suggestions, biggest places first."""
+        query = PlaceQuery(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        places = suggest_places(
+            query.validated_data["q"].lower(), query.validated_data["limit"]
+        )
+        results = [
+            {
+                "label": p.label,
+                "latitude": p.latitude,
+                "longitude": p.longitude,
+            }
+            for p in places
+        ]
+        response = Response({"results": results})
+        response["Cache-Control"] = "public, max-age=86400"
+        return response

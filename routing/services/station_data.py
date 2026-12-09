@@ -12,7 +12,11 @@ import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from routing.services.place_names import US_STATES, census_keys
+from routing.services.place_names import (
+    US_STATES,
+    census_keys,
+    display_name,
+)
 
 CENSUS_FILES = ("2024_Gaz_place_national.zip", "2024_Gaz_cousubs_national.zip")
 
@@ -31,17 +35,40 @@ def read_census_places(raw_dir: Path) -> PlaceTable:
     return table
 
 
+def read_place_suggestions(raw_dir: Path) -> list[list[object]]:
+    """[name, state, lat, lng] for each Census place, biggest towns first.
+
+    Incorporated places rank above unincorporated ones (CDPs), then by land
+    area, which puts Chicago, IL first for "chi" with no population data.
+    """
+    ranked: dict[tuple[str, str], tuple[bool, int, list[object]]] = {}
+    path = raw_dir / CENSUS_FILES[0]
+    for row in _gazetteer_dicts(path):
+        name = display_name(row["NAME"])
+        state = row["USPS"]
+        rank = (row["FUNCSTAT"] == "A", int(row["ALAND"]))
+        key = (state, name.lower())
+        if key not in ranked or rank > ranked[key][:2]:
+            point = [float(row["INTPTLAT"]), float(row["INTPTLONG"])]
+            ranked[key] = (*rank, [name, state, *point])
+    ordered = sorted(ranked.values(), key=lambda r: (not r[0], -r[1]))
+    return [r[2] for r in ordered]
+
+
 def _gazetteer_rows(path: Path) -> Iterator[tuple[str, str, Point]]:
+    for row in _gazetteer_dicts(path):
+        point = (float(row["INTPTLAT"]), float(row["INTPTLONG"]))
+        yield row["USPS"], row["NAME"], point
+
+
+def _gazetteer_dicts(path: Path) -> Iterator[dict[str, str]]:
     with zipfile.ZipFile(path) as archive:
         with archive.open(archive.namelist()[0]) as raw:
             text = io.TextIOWrapper(raw, "latin-1")
             head, *rows = csv.reader(text, delimiter="\t")
             head = [h.strip() for h in head]
-            name, lat, lng = (
-                head.index(c) for c in ("NAME", "INTPTLAT", "INTPTLONG")
-            )
             for row in rows:
-                yield row[0], row[name], (float(row[lat]), float(row[lng]))
+                yield dict(zip(head, (v.strip() for v in row)))
 
 
 def read_fuel_prices(path: Path) -> list[dict[str, str]]:

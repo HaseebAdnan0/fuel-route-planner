@@ -1,7 +1,11 @@
 import numpy as np
 
 from routing.services import geo
-from routing.services.place_names import census_keys, query_keys
+from routing.services.place_names import (
+    census_keys,
+    display_name,
+    query_keys,
+)
 
 
 def test_decode_polyline_google_example():
@@ -31,3 +35,13 @@ def test_place_keys_match_census_and_csv_names():
     )
     assert "ft worth" in query_keys("Fort Worth")
     assert query_keys("Mc Calla") == census_keys("McCalla city")
+
+
+def test_display_name_drops_census_suffixes():
+    assert display_name("Chicago city") == "Chicago"
+    assert display_name("St. Louis city") == "St. Louis"
+    assert (
+        display_name("Lynchburg, Moore County metropolitan government")
+        == "Lynchburg"
+    )
+    assert display_name("Boise City city") == "Boise City"

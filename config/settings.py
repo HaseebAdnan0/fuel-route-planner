@@ -93,6 +93,7 @@ NOMINATIM_TIMEOUT_SECONDS = float(
 FUEL_PRICES_CSV_PATH = DATA_DIR / "fuel-prices-for-be-assessment.csv"
 STATIONS_CSV_PATH = DATA_DIR / "fuel_stations_geocoded.csv"
 PLACES_CSV_PATH = DATA_DIR / "us_places.csv"
+SUGGESTIONS_CSV_PATH = DATA_DIR / "place_suggestions.csv"
 CENSUS_RAW_DIR = DATA_DIR / "raw"
 
 # Trip planning

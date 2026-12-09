@@ -42,6 +42,8 @@ python manage.py runserver
 
 `map_url` opens the planner page at `/` for that trip: a Leaflet map with the route and numbered stops, the cost breakdown, and a form for new trips. The page calls this same API, so a repeat trip comes from cache with no routing call.
 
+`GET /api/v1/places/?q=chi` suggests US places while someone types (`Chicago, IL` first), for the planner's start and finish boxes. It searches 31,825 Census places in memory, biggest towns first, with no API call, and every suggestion resolves offline when planned.
+
 ## How it works
 
 1. **Locations.** `"lat,lng"` and `"City, ST"` resolve offline from US Census Gazetteer centroids. Other text falls back to one Nominatim call.

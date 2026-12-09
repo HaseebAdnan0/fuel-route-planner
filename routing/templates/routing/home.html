@@ -41,6 +41,18 @@
     li .cost { text-align: right; font-family: ui-monospace, monospace; }
     pre { background: var(--ink); color: #e7e5e4; padding: 10px; border-radius: 8px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
     a { color: var(--road); }
+    .field { position: relative; display: grid; }
+    .field input { width: 100%; padding-right: 34px; }
+    .suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 10; margin: 0; padding: 4px;
+               background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px #0002; }
+    .suggest[hidden] { display: none; }
+    .suggest li { display: flex; justify-content: space-between; grid-template-columns: none; padding: 7px 10px; border: 0; border-radius: 6px; }
+    .suggest li[aria-selected="true"], .suggest li:hover { background: #fff7ed; }
+    .suggest li span { color: var(--mute); font-size: 12px; }
+    .suggest mark { background: none; color: var(--fuel); font-weight: 600; }
+    .swap { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; padding: 0;
+            background: #fff; color: var(--mute); border: 1px solid var(--line); border-radius: 50%; font-size: 13px; z-index: 2; }
+    .swap:hover { color: var(--fuel); border-color: var(--fuel); }
     @media (max-width: 800px) { body { grid-template-columns: 1fr; height: auto; } #map { height: 60vh; } }
   </style>
 </head>
@@ -49,8 +61,9 @@
   <h1>Fuel <span>Route</span> Planner</h1>
   <p>Cheapest fuel stops for a truck with a 500-mile range at 10 mpg, on any US route. One routing API call per trip.</p>
   <form id="form">
-    <input name="start" placeholder="Start: City, ST or lat,lng or address" required maxlength="200">
-    <input name="finish" placeholder="Finish: City, ST or lat,lng or address" required maxlength="200">
+    <div class="field"><input name="start" placeholder="Start: type a US city, lat,lng or address" required maxlength="200"></div>
+    <div class="field"><input name="finish" placeholder="Finish: type a US city, lat,lng or address" required maxlength="200">
+      <button type="button" class="swap" id="swap" title="Swap start and finish" aria-label="Swap start and finish">⇅</button></div>
     <button>Plan route</button>
   </form>
   <h2>Try</h2>
@@ -70,6 +83,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
 const API = "{% url 'route-plan' %}";
+const PLACES = "{% url 'place-suggest' %}";
 const EXAMPLES = [["Dallas, TX", "Denver, CO"], ["New York, NY", "Los Angeles, CA"],
                   ["Seattle, WA", "Miami, FL"], ["Chicago, IL", "Atlanta, GA"]];
 const $ = (id) => document.getElementById(id);
@@ -87,6 +101,64 @@ for (const [a, b] of EXAMPLES) {
   $("examples").append(link);
 }
 $("form").onsubmit = (e) => { e.preventDefault(); run(e.target.start.value, e.target.finish.value); };
+$("swap").onclick = () => { const f = $("form"); [f.start.value, f.finish.value] = [f.finish.value, f.start.value]; };
+
+// Suggest US places while typing: local table on the server, no paid API.
+const suggestCache = new Map();
+function autocomplete(input, onPick) {
+  const list = make("ol", { className: "suggest", id: input.name + "-list", hidden: true }, []);
+  input.after(list);
+  Object.assign(input, { autocomplete: "off", spellcheck: false });
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", list.id);
+  input.setAttribute("aria-expanded", "false");
+  let items = [], active = -1, timer = 0, seq = 0;
+  const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); active = -1; };
+  const highlight = (i) => {
+    active = i;
+    [...list.children].forEach((li, n) => li.setAttribute("aria-selected", String(n === i)));
+  };
+  const pick = (i) => { input.value = items[i].label; close(); onPick(); };
+  const show = (results, typed) => {
+    items = results;
+    if (!results.length || document.activeElement !== input) return close();
+    const head = typed.split(",")[0].trim().length;
+    list.replaceChildren(...results.map((r, i) => {
+      const [city, state] = r.label.split(", ");
+      const name = city.toLowerCase().startsWith(typed.split(",")[0].trim().toLowerCase())
+        ? [make("mark", { textContent: city.slice(0, head) }, []), city.slice(head)] : [city];
+      const li = make("li", { id: `${list.id}-${i}`, role: "option" }, [make("b", {}, name), make("span", { textContent: state }, [])]);
+      li.onmousedown = (e) => { e.preventDefault(); pick(i); };
+      return li;
+    }));
+    list.hidden = false; input.setAttribute("aria-expanded", "true"); highlight(-1);
+  };
+  const lookup = async () => {
+    const q = input.value.trim(), mine = ++seq;
+    if (q.length < 2 || /^-?\d/.test(q)) return close();
+    if (!suggestCache.has(q)) {
+      try { suggestCache.set(q, (await (await fetch(`${PLACES}?${new URLSearchParams({ q, limit: 6 })}`)).json()).results || []); }
+      catch { return close(); }
+    }
+    if (mine === seq) show(suggestCache.get(q), q);
+  };
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(lookup, 120); });
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", (e) => {
+    if (list.hidden) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = items.length;
+      highlight(e.key === "ArrowDown" ? (active + 1) % n : (active <= 0 ? n - 1 : active - 1));
+      input.setAttribute("aria-activedescendant", `${list.id}-${active}`);
+    } else if ((e.key === "Enter" || e.key === "Tab") && active >= 0) { e.preventDefault(); pick(active); }
+    else if (e.key === "Escape") close();
+  });
+}
+const form = $("form");
+autocomplete(form.start, () => { form.finish.focus(); form.finish.select(); });
+autocomplete(form.finish, () => (form.start.value ? form.requestSubmit() : form.start.focus()));
 
 async function run(start, finish) {
   const form = $("form"), query = new URLSearchParams({ start, finish });
@@ -100,6 +172,7 @@ async function run(start, finish) {
     if (!res.ok) throw new Error(body.error || Object.values(body).flat().join(" "));
     render(body);
   } catch (err) {
+    layer.clearLayers();
     $("out").replaceChildren(make("h2", { textContent: "Result" }, []), make("p", { className: "error", textContent: err.message }, []));
   } finally { form.querySelector("button").disabled = false; }
 }

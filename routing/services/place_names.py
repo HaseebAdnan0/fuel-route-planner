@@ -68,3 +68,18 @@ def query_keys(name: str) -> list[str]:
     if stripped != lowered:
         keys.append(_clean(stripped))
     return keys
+
+
+def display_name(census_name: str) -> str:
+    """Census name to the name people type: "Chicago city" gives "Chicago".
+
+    "Lynchburg, Moore County metropolitan government" gives "Lynchburg".
+    """
+    name = _PARENS.sub("", census_name).split(",")[0].strip()
+    suffix = _SUFFIX.search(name.lower())
+    return name[: suffix.start()].strip() if suffix else name
+
+
+def search_key(name: str) -> str:
+    """Lowercase, punctuation-free key used to match typed prefixes."""
+    return _clean(name.lower().strip())
