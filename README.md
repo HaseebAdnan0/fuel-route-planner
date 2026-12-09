@@ -2,6 +2,8 @@
 
 Django 6.1 + DRF API. Give it a start and finish in the USA; it returns the route, a map, the cheapest fuel stops for a truck with a 500 mile range, and the total fuel cost at 10 mpg.
 
+**Live demo:** https://fuel.haseebadnan.com (planner and map) · API: [`/api/v1/route/?start=Dallas, TX&finish=Denver, CO`](https://fuel.haseebadnan.com/api/v1/route/?start=Dallas,%20TX&finish=Denver,%20CO)
+
 ## Run
 
 ```sh
@@ -33,12 +35,12 @@ python manage.py runserver
     {"stop": 3, "name": "QUIKTRIP #7914", "city": "Amarillo", "route_mile": 368.5, "gallons": 10.3, "...": "..."}
   ],
   "geojson": {"type": "FeatureCollection", "features": ["route LineString", "a Point per stop"]},
-  "map_url": "http://localhost:8000/api/v1/route/map/?start=Dallas%2C+TX&finish=Denver%2C+CO",
+  "map_url": "http://localhost:8000/?start=Dallas%2C+TX&finish=Denver%2C+CO",
   "meta": {"cached": false, "routing_api_calls": 1, "elapsed_ms": 996}
 }
 ```
 
-`map_url` opens a Leaflet map of the route and stops. It reads the cached plan, so it makes no routing call.
+`map_url` opens the planner page at `/` for that trip: a Leaflet map with the route and numbered stops, the cost breakdown, and a form for new trips. The page calls this same API, so a repeat trip comes from cache with no routing call.
 
 ## How it works
 

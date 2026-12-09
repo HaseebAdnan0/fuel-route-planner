@@ -61,7 +61,7 @@ def test_plans_cheapest_stops_with_one_routing_call(client, calls):
     ]
     assert body["total_gallons"] == 69.0
     assert body["meta"] == {**body["meta"], "routing_api_calls": 1}
-    assert body["map_url"].startswith("http://testserver/api/v1/route/map/")
+    assert body["map_url"].startswith("http://testserver/?start=")
     assert len(calls) == 1
 
     again = client.post(
@@ -73,12 +73,11 @@ def test_plans_cheapest_stops_with_one_routing_call(client, calls):
     assert len(calls) == 1
 
 
-def test_map_page_renders_from_cache(client, calls):
-    client.get("/api/v1/route/?start=30,-97&finish=40,-97")
-    page = client.get("/api/v1/route/map/?start=30,-97&finish=40,-97")
+def test_home_page_needs_no_routing_call(client, calls):
+    page = client.get("/")
     assert page.status_code == 200
-    assert b"Stop 4" in page.content
-    assert len(calls) == 1
+    assert b"/api/v1/route/" in page.content
+    assert not calls
 
 
 @pytest.mark.parametrize(

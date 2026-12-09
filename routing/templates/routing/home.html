@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fuel Route Planner</title>
+  <meta name="description" content="Cheapest fuel stops for a 500-mile-range truck on any US route.">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <style>
+    :root { --ink: #1c1917; --mute: #78716c; --line: #e7e5e4; --paper: #fafaf9; --fuel: #ea580c; --road: #1d4ed8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 14px/1.45 system-ui, sans-serif; color: var(--ink); display: grid;
+           grid-template-columns: 420px 1fr; height: 100vh; }
+    aside { background: var(--paper); border-right: 1px solid var(--line); overflow-y: auto; padding: 22px; }
+    #map { height: 100vh; }
+    h1 { font-size: 20px; margin: 0; } h1 span { color: var(--fuel); }
+    h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--mute); margin: 22px 0 8px; }
+    p { margin: 4px 0; color: var(--mute); }
+    form { display: grid; gap: 8px; margin-top: 16px; }
+    input { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+    button { padding: 10px; border: 0; border-radius: 8px; background: var(--ink); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chips a { padding: 4px 10px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink); text-decoration: none; font-size: 12px; background: #fff; }
+    .chips a:hover { border-color: var(--fuel); }
+    .error { color: #b91c1c; background: #fef2f2; padding: 8px 12px; border-radius: 8px; }
+    .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .stat { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    .stat b { display: block; font: 600 17px ui-monospace, monospace; }
+    .stat.total { grid-column: span 3; border-color: var(--fuel); }
+    .stat.total b { font-size: 26px; color: var(--fuel); }
+    .stat small, .meta { color: var(--mute); font-size: 12px; }
+    ol { list-style: none; padding: 0; margin: 0; }
+    li { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+    li:hover { background: #fff; }
+    .n, .pin { width: 24px; height: 24px; border-radius: 50%; background: var(--fuel); color: #fff; font: 600 12px/24px system-ui; text-align: center; }
+    .pin { border: 2px solid #fff; box-shadow: 0 1px 4px #0006; line-height: 20px; }
+    .pin.end { background: var(--ink); }
+    li .cost { text-align: right; font-family: ui-monospace, monospace; }
+    pre { background: var(--ink); color: #e7e5e4; padding: 10px; border-radius: 8px; font-size: 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
+    a { color: var(--road); }
+    @media (max-width: 800px) { body { grid-template-columns: 1fr; height: auto; } #map { height: 60vh; } }
+  </style>
+</head>
+<body>
+<aside>
+  <h1>Fuel <span>Route</span> Planner</h1>
+  <p>Cheapest fuel stops for a truck with a 500-mile range at 10 mpg, on any US route. One routing API call per trip.</p>
+  <form id="form">
+    <input name="start" placeholder="Start: City, ST or lat,lng or address" required maxlength="200">
+    <input name="finish" placeholder="Finish: City, ST or lat,lng or address" required maxlength="200">
+    <button>Plan route</button>
+  </form>
+  <h2>Try</h2>
+  <div class="chips" id="examples"></div>
+  <div id="out"></div>
+  <h2>API</h2>
+  <pre id="curl"></pre>
+  <p>GET with <code>?start=&amp;finish=</code>, or POST the same as JSON. <a id="json" target="_blank">Raw JSON</a> ·
+     <a href="https://github.com/HaseebAdnan0/fuel-route-planner" target="_blank">Source on GitHub</a></p>
+  <h2>How it works</h2>
+  <p>OSRM returns the route in one call. 6,625 stations from the price list are matched to the route within 5 miles,
+     then a dynamic program picks how much to buy where, so total cost is minimal. A $5 cost per stop stops it
+     from buying a gallon at every cheap pump. Repeat trips come from cache with zero API calls.</p>
+</aside>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+const API = "{% url 'route-plan' %}";
+const EXAMPLES = [["Dallas, TX", "Denver, CO"], ["New York, NY", "Los Angeles, CA"],
+                  ["Seattle, WA", "Miami, FL"], ["Chicago, IL", "Atlanta, GA"]];
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+function make(tag, props, kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+const money = (n) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const map = L.map("map").setView([39, -97], 4);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: "&copy; OpenStreetMap contributors", maxZoom: 19 }).addTo(map);
+const layer = L.featureGroup().addTo(map);
+const pin = (latlng, text, cls = "") => L.marker(latlng, { zIndexOffset: cls ? 1000 : 0, icon: L.divIcon({ html: `<div class="pin ${cls}">${text}</div>`, className: "", iconSize: [24, 24] }) });
+
+for (const [a, b] of EXAMPLES) {
+  const link = make("a", { href: "?" + new URLSearchParams({ start: a, finish: b }), textContent: `${a} → ${b}` }, []);
+  link.onclick = (e) => { e.preventDefault(); run(a, b); };
+  $("examples").append(link);
+}
+$("form").onsubmit = (e) => { e.preventDefault(); run(e.target.start.value, e.target.finish.value); };
+
+async function run(start, finish) {
+  const form = $("form"), query = new URLSearchParams({ start, finish });
+  form.start.value = start; form.finish.value = finish; form.querySelector("button").disabled = true;
+  history.replaceState(null, "", "?" + query);
+  $("json").href = `${API}?${query}`;
+  $("curl").textContent = `curl "${location.origin}${API}?${query}"`;
+  $("out").replaceChildren(make("p", { textContent: "Planning…" }, []));
+  try {
+    const res = await fetch(`${API}?${query}`), body = await res.json();
+    if (!res.ok) throw new Error(body.error || Object.values(body).flat().join(" "));
+    render(body);
+  } catch (err) {
+    $("out").replaceChildren(make("h2", { textContent: "Result" }, []), make("p", { className: "error", textContent: err.message }, []));
+  } finally { form.querySelector("button").disabled = false; }
+}
+
+function render(t) {
+  const stat = (label, value, cls = "") => make("div", { className: "stat " + cls }, [make("small", { textContent: label }, []), make("b", { textContent: value }, [])]);
+  const hours = Math.floor(t.duration_hours), mins = Math.round((t.duration_hours - hours) * 60);
+  const stops = t.fuel_stops.map((s) => {
+    const li = make("li", {}, [make("span", { className: "n", textContent: s.stop }, []),
+      make("div", {}, [make("b", { textContent: s.name }, []), make("div", { className: "meta",
+        textContent: `${s.city}, ${s.state} · mile ${s.route_mile} · ${s.off_route_miles} mi off route` }, [])]),
+      make("div", { className: "cost" }, [make("b", { textContent: money(s.cost_usd) }, []),
+        make("div", { className: "meta", textContent: `${s.gallons} gal @ $${s.price_per_gallon.toFixed(3)}` }, [])])]);
+    li.onclick = () => map.setView([s.latitude, s.longitude], 11);
+    return li;
+  });
+  $("out").replaceChildren(
+    make("h2", { textContent: `${t.start.label} → ${t.finish.label}` }, []),
+    make("div", { className: "stats" }, [
+      stat("Total fuel cost", money(t.total_fuel_cost_usd), "total"),
+      stat("Distance", `${Math.round(t.distance_miles).toLocaleString()} mi`), stat("Drive time", `${hours}h ${mins}m`),
+      stat("Fuel", `${t.total_gallons} gal`), stat("Stops", t.fuel_stops.length),
+      stat("Stations scanned", t.stations_in_corridor), stat("Avg $/gal", "$" + (t.total_fuel_cost_usd / t.total_gallons).toFixed(3))]),
+    make("p", { className: "meta", textContent: `${t.meta.routing_api_calls} routing API call · ${t.meta.elapsed_ms} ms${t.meta.cached ? " · from cache" : ""}` }, []),
+    make("h2", { textContent: "Fuel stops" }, []), make("ol", {}, stops));
+  layer.clearLayers();
+  L.geoJSON(t.geojson.features[0], { style: { color: getComputedStyle(document.body).getPropertyValue("--road"), weight: 4 } }).addTo(layer);
+  pin([t.start.latitude, t.start.longitude], "A", "end").bindTooltip(esc(t.start.label)).addTo(layer);
+  pin([t.finish.latitude, t.finish.longitude], "B", "end").bindTooltip(esc(t.finish.label)).addTo(layer);
+  t.fuel_stops.forEach((s) => pin([s.latitude, s.longitude], s.stop).bindTooltip(esc(`${s.stop}. ${s.name} · ${money(s.cost_usd)}`)).addTo(layer));
+  map.fitBounds(layer.getBounds(), { padding: [40, 40] });
+}
+
+const initial = new URLSearchParams(location.search);
+run(initial.get("start") || EXAMPLES[0][0], initial.get("finish") || EXAMPLES[0][1]);
+</script>
+</body>
+</html>

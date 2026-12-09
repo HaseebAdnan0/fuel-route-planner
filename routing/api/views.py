@@ -2,8 +2,6 @@ import time
 from typing import Any
 from urllib.parse import urlencode
 
-from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
 from django.urls import reverse
 from rest_framework import serializers
 from rest_framework.request import Request
@@ -60,7 +58,7 @@ class RoutePlanView(APIView):
             return Response({"error": str(exc)}, ERROR_STATUS[type(exc)])
         body = plan_to_dict(plan)
         body["map_url"] = request.build_absolute_uri(
-            f"{reverse('route-map')}?{urlencode(query.validated_data)}"
+            f"{reverse('home')}?{urlencode(query.validated_data)}"
         )
         body["meta"] = {
             "cached": cached,
@@ -68,15 +66,3 @@ class RoutePlanView(APIView):
             "elapsed_ms": round((time.perf_counter() - started) * 1000),
         }
         return Response(body)
-
-
-def route_map(request: HttpRequest) -> HttpResponse:
-    """Leaflet map of a trip. Reuses the cached plan, so no API call."""
-    query = RouteQuery(data=request.GET)
-    if not query.is_valid():
-        return HttpResponse("Pass start and finish.", status=400)
-    try:
-        plan, _ = plan_trip(**query.validated_data)
-    except PLAN_ERRORS as exc:
-        return HttpResponse(str(exc), status=ERROR_STATUS[type(exc)])
-    return render(request, "routing/map.html", {"trip": plan_to_dict(plan)})
