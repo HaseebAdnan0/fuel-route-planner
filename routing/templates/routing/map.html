@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ trip.start.label }} to {{ trip.finish.label }}</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    body { margin: 0; font: 14px system-ui, sans-serif; }
+    #map { position: absolute; inset: 0; }
+    aside { position: absolute; top: 12px; right: 12px; z-index: 1000; background: #fff;
+            padding: 12px 16px; border-radius: 8px; max-width: 320px; max-height: 85vh;
+            overflow: auto; box-shadow: 0 2px 10px #0003; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <aside>
+    <b>{{ trip.start.label }} to {{ trip.finish.label }}</b><br>
+    {{ trip.distance_miles }} mi, {{ trip.total_gallons }} gal,
+    <b>${{ trip.total_fuel_cost_usd }}</b>
+    <ol>{% for s in trip.fuel_stops %}
+      <li>{{ s.name }}, {{ s.city }} {{ s.state }}<br>
+        mile {{ s.route_mile }}: {{ s.gallons }} gal at ${{ s.price_per_gallon }}</li>
+    {% endfor %}</ol>
+  </aside>
+  {{ trip.geojson|json_script:"geojson" }}
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map("map");
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      { attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+    const layer = L.geoJSON(JSON.parse(geojson.textContent), {
+      style: { weight: 4 },
+      pointToLayer: (f, latlng) => L.marker(latlng)
+        .bindTooltip(`${f.properties.stop}. ${f.properties.name}`.replace(/</g, "&lt;")),
+    }).addTo(map);
+    map.fitBounds(layer.getBounds(), { padding: [30, 30] });
+  </script>
+</body>
+</html>
